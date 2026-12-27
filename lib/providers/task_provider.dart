@@ -2,14 +2,19 @@ import 'package:flutter/foundation.dart';
 
 import '../models/task_item.dart';
 import '../services/database_service.dart';
+import '../services/notification_service.dart';
 
 enum TaskStatusFilter { all, pending, completed }
 
 class TaskProvider extends ChangeNotifier {
-  TaskProvider({DatabaseService? databaseService})
-      : _db = databaseService ?? DatabaseService.instance;
+  TaskProvider({
+    DatabaseService? databaseService,
+    NotificationService? notificationService,
+  })  : _db = databaseService ?? DatabaseService.instance,
+        _notifications = notificationService ?? NotificationService.instance;
 
   final DatabaseService _db;
+  final NotificationService _notifications;
 
   /// Sentinel value pada filter mata kuliah untuk menampilkan tugas tanpa mata kuliah (`course_id IS NULL`).
   static const int unassignedCourseFilter = -1;
@@ -18,6 +23,7 @@ class TaskProvider extends ChangeNotifier {
   TaskStatusFilter _statusFilter = TaskStatusFilter.all;
   String? _selectedPriority;
   int? _selectedCourseId;
+  bool _remindersEnabled = true;
   bool _isLoading = false;
   String? _errorMessage;
 
@@ -25,6 +31,7 @@ class TaskProvider extends ChangeNotifier {
   TaskStatusFilter get statusFilter => _statusFilter;
   String? get selectedPriority => _selectedPriority;
   int? get selectedCourseId => _selectedCourseId;
+  bool get remindersEnabled => _remindersEnabled;
   bool get isLoading => _isLoading;
   String? get errorMessage => _errorMessage;
 
@@ -68,6 +75,7 @@ class TaskProvider extends ChangeNotifier {
 
     try {
       _tasks = await _db.getTasks();
+      _remindersEnabled = await _db.getRemindersEnabled();
     } catch (e) {
       _errorMessage = 'Gagal memuat daftar tugas: $e';
     } finally {
@@ -101,11 +109,37 @@ class TaskProvider extends ChangeNotifier {
     }
   }
 
+  Future<void> setRemindersEnabled(bool enabled) async {
+    _errorMessage = null;
+    try {
+      await _db.setRemindersEnabled(enabled);
+      _remindersEnabled = enabled;
+      notifyListeners();
+
+      if (enabled) {
+        await _notifications.requestPermissions();
+        await _notifications.rescheduleAllPending(_tasks, enabled: true);
+      } else {
+        await _notifications.cancelAllReminders();
+      }
+    } catch (e) {
+      _errorMessage = 'Gagal memperbarui pengaturan pengingat: $e';
+      notifyListeners();
+      rethrow;
+    }
+  }
+
   Future<void> addTask(TaskItem task) async {
     _errorMessage = null;
     try {
-      await _db.insertTask(task);
+      final newId = await _db.insertTask(task);
       _tasks = await _db.getTasks();
+      final inserted = _tasks.where((t) => t.id == newId).firstOrNull ??
+          task.copyWith(id: newId);
+      await _notifications.scheduleTaskReminders(
+        inserted,
+        enabled: _remindersEnabled,
+      );
       notifyListeners();
     } catch (e) {
       _errorMessage = 'Gagal menambahkan tugas: $e';
@@ -119,6 +153,13 @@ class TaskProvider extends ChangeNotifier {
     try {
       await _db.updateTask(task);
       _tasks = await _db.getTasks();
+      final updated = task.id != null
+          ? _tasks.where((t) => t.id == task.id).firstOrNull ?? task
+          : task;
+      await _notifications.scheduleTaskReminders(
+        updated,
+        enabled: _remindersEnabled,
+      );
       notifyListeners();
     } catch (e) {
       _errorMessage = 'Gagal memperbarui tugas: $e';
@@ -134,6 +175,15 @@ class TaskProvider extends ChangeNotifier {
     try {
       await _db.toggleTaskCompleted(task.id!, nextValue);
       _tasks = await _db.getTasks();
+      final updated = _tasks.where((t) => t.id == task.id).firstOrNull;
+      if (nextValue) {
+        await _notifications.cancelTaskReminders(task.id!);
+      } else if (updated != null) {
+        await _notifications.scheduleTaskReminders(
+          updated,
+          enabled: _remindersEnabled,
+        );
+      }
       notifyListeners();
     } catch (e) {
       _errorMessage = 'Gagal memperbarui status tugas: $e';
@@ -145,6 +195,7 @@ class TaskProvider extends ChangeNotifier {
   Future<void> deleteTask(int id) async {
     _errorMessage = null;
     try {
+      await _notifications.cancelTaskReminders(id);
       await _db.deleteTask(id);
       _tasks = await _db.getTasks();
       notifyListeners();

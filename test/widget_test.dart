@@ -5,10 +5,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:gaskuliah/main.dart';
 import 'package:gaskuliah/models/course.dart';
 import 'package:gaskuliah/models/task_item.dart';
+import 'package:gaskuliah/providers/task_provider.dart';
 import 'package:gaskuliah/services/database_service.dart';
+import 'package:gaskuliah/services/notification_service.dart';
 import 'package:gaskuliah/services/schedule_json_service.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:sqflite/sqflite.dart';
+import 'package:timezone/timezone.dart' as tz;
 
 class _FakeDatabaseService implements DatabaseService {
   _FakeDatabaseService({List<Course>? seedCourses, List<TaskItem>? seedTasks}) {
@@ -22,6 +25,7 @@ class _FakeDatabaseService implements DatabaseService {
 
   final List<Course> _courses = [];
   final List<TaskItem> _tasks = [];
+  bool _remindersEnabled = true;
   int _nextCourseId = 1;
   int _nextTaskId = 1;
 
@@ -138,7 +142,81 @@ class _FakeDatabaseService implements DatabaseService {
   }
 
   @override
+  Future<bool> getRemindersEnabled() async => _remindersEnabled;
+
+  @override
+  Future<void> setRemindersEnabled(bool enabled) async {
+    _remindersEnabled = enabled;
+  }
+
+  @override
   Future<void> close() async {}
+}
+
+class _FakeNotificationService implements NotificationService {
+  final Set<int> scheduledTaskIds = <int>{};
+  final List<int> cancelledTaskIds = <int>[];
+  int cancelAllCount = 0;
+  int rescheduleCount = 0;
+
+  @override
+  void ensureTimeZoneInitialized() =>
+      NotificationService.instance.ensureTimeZoneInitialized();
+
+  @override
+  tz.Location get wibLocation => NotificationService.instance.wibLocation;
+
+  @override
+  ReminderTimes computeReminderTimes(DateTime dueDate, {DateTime? now}) =>
+      NotificationService.instance.computeReminderTimes(dueDate, now: now);
+
+  @override
+  Future<void> initialize() async {}
+
+  @override
+  Future<bool> requestPermissions() async => true;
+
+  @override
+  Future<void> scheduleTaskReminders(
+    TaskItem task, {
+    required bool enabled,
+  }) async {
+    final id = task.id;
+    if (id == null) return;
+    if (!enabled || task.isCompleted) {
+      scheduledTaskIds.remove(id);
+      cancelledTaskIds.add(id);
+      return;
+    }
+    scheduledTaskIds.add(id);
+  }
+
+  @override
+  Future<void> cancelTaskReminders(int taskId) async {
+    scheduledTaskIds.remove(taskId);
+    cancelledTaskIds.add(taskId);
+  }
+
+  @override
+  Future<void> cancelAllReminders() async {
+    scheduledTaskIds.clear();
+    cancelAllCount++;
+  }
+
+  @override
+  Future<void> rescheduleAllPending(
+    List<TaskItem> tasks, {
+    required bool enabled,
+  }) async {
+    rescheduleCount++;
+    scheduledTaskIds.clear();
+    if (!enabled) return;
+    for (final task in tasks) {
+      if (!task.isCompleted && task.id != null) {
+        scheduledTaskIds.add(task.id!);
+      }
+    }
+  }
 }
 
 void main() {
@@ -229,7 +307,13 @@ void main() {
       ],
     );
 
-    await tester.pumpWidget(GasKuliahApp(databaseService: fakeDb));
+    final fakeNotifications = _FakeNotificationService();
+    await tester.pumpWidget(
+      GasKuliahApp(
+        databaseService: fakeDb,
+        notificationService: fakeNotifications,
+      ),
+    );
     await tester.pumpAndSettle();
 
     final materialApp = tester.widget<MaterialApp>(find.byType(MaterialApp));
@@ -266,6 +350,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Resume Etika Profesi'), findsOneWidget);
     expect(find.text('Kuis Data Mining'), findsNothing);
+
+    await tester.tap(find.byTooltip('Pengaturan'));
+    await tester.pumpAndSettle();
+    expect(find.text('Pengingat Deadline Tugas'), findsOneWidget);
+    expect(find.textContaining('Asia/Jakarta'), findsOneWidget);
+    await tester.tap(find.byType(Switch));
+    await tester.pumpAndSettle();
+    expect(fakeNotifications.cancelAllCount, 1);
   });
 
   test('ScheduleJsonService encodes required metadata and courses array', () {
@@ -385,5 +477,68 @@ void main() {
     expect(replacedCount, 1);
     expect((await fakeDb.getCourses()).length, 1);
     expect((await fakeDb.getTasks()).single.courseId, isNull);
+  });
+
+  test('NotificationService computes H-1 and 1h reminders in WIB (Asia/Jakarta)', () {
+    final now = DateTime(2026, 12, 27, 10, 0);
+    final futureDue = DateTime(2026, 12, 29, 15, 0);
+    final reminders = NotificationService.instance.computeReminderTimes(
+      futureDue,
+      now: now,
+    );
+
+    expect(reminders.deadlineWib.location.name, 'Asia/Jakarta');
+    expect(reminders.deadlineWib.timeZoneOffset, const Duration(hours: 7));
+    expect(reminders.hMinusOne?.day, 28);
+    expect(reminders.hMinusOne?.hour, 15);
+    expect(reminders.oneHourBefore?.day, 29);
+    expect(reminders.oneHourBefore?.hour, 14);
+
+    // Jika deadline 5 jam dari sekarang, H-1 sudah lewat sehingga null.
+    final soonDue = DateTime(2026, 12, 27, 15, 0);
+    final soonReminders = NotificationService.instance.computeReminderTimes(
+      soonDue,
+      now: now,
+    );
+    expect(soonReminders.hMinusOne, isNull);
+    expect(soonReminders.oneHourBefore?.hour, 14);
+  });
+
+  test('TaskProvider schedules, cancels on complete/delete, and respects toggle', () async {
+    final fakeDb = _FakeDatabaseService();
+    final fakeNotif = _FakeNotificationService();
+    final provider = TaskProvider(
+      databaseService: fakeDb,
+      notificationService: fakeNotif,
+    );
+    await provider.loadTasks();
+
+    await provider.addTask(
+      TaskItem(
+        title: 'Tugas AI',
+        dueDate: DateTime.now().add(const Duration(days: 3)),
+        priority: 'Tinggi',
+      ),
+    );
+    final added = provider.tasks.single;
+    expect(fakeNotif.scheduledTaskIds, contains(added.id));
+
+    await provider.toggleTaskCompleted(added);
+    expect(fakeNotif.scheduledTaskIds, isNot(contains(added.id)));
+
+    await provider.toggleTaskCompleted(provider.tasks.single);
+    expect(fakeNotif.scheduledTaskIds, contains(added.id));
+
+    await provider.setRemindersEnabled(false);
+    expect(provider.remindersEnabled, isFalse);
+    expect(fakeNotif.cancelAllCount, 1);
+
+    await provider.setRemindersEnabled(true);
+    expect(provider.remindersEnabled, isTrue);
+    expect(fakeNotif.rescheduleCount, 1);
+    expect(fakeNotif.scheduledTaskIds, contains(added.id));
+
+    await provider.deleteTask(added.id!);
+    expect(fakeNotif.scheduledTaskIds, isNot(contains(added.id)));
   });
 }

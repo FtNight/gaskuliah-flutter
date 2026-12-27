@@ -11,10 +11,12 @@ class DatabaseService {
   static final DatabaseService instance = DatabaseService._();
 
   static const String _databaseName = 'gaskuliah.db';
-  static const int _databaseVersion = 1;
+  static const int _databaseVersion = 2;
 
   static const String coursesTable = 'courses';
   static const String tasksTable = 'tasks';
+  static const String settingsTable = 'settings';
+  static const String remindersEnabledKey = 'reminders_enabled';
 
   Database? _database;
 
@@ -70,9 +72,30 @@ class DatabaseService {
           'CREATE INDEX idx_tasks_due_date ON $tasksTable (due_date)',
         );
 
+        await _createSettingsTable(db);
+
         // Seed 10 mata kuliah Semester Ganjil Kelas A hanya saat DB pertama kali dibuat.
         await _seedInitialCourses(db);
       },
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) {
+          await _createSettingsTable(db);
+        }
+      },
+    );
+  }
+
+  Future<void> _createSettingsTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS $settingsTable (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      )
+    ''');
+    await db.insert(
+      settingsTable,
+      {'key': remindersEnabledKey, 'value': '1'},
+      conflictAlgorithm: ConflictAlgorithm.ignore,
     );
   }
 
@@ -298,6 +321,29 @@ class DatabaseService {
       tasksTable,
       where: 'id = ?',
       whereArgs: [id],
+    );
+  }
+
+  // ---- Settings ----
+
+  Future<bool> getRemindersEnabled() async {
+    final db = await database;
+    final rows = await db.query(
+      settingsTable,
+      where: 'key = ?',
+      whereArgs: [remindersEnabledKey],
+      limit: 1,
+    );
+    if (rows.isEmpty) return true;
+    return rows.first['value'] == '1';
+  }
+
+  Future<void> setRemindersEnabled(bool enabled) async {
+    final db = await database;
+    await db.insert(
+      settingsTable,
+      {'key': remindersEnabledKey, 'value': enabled ? '1' : '0'},
+      conflictAlgorithm: ConflictAlgorithm.replace,
     );
   }
 

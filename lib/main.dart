@@ -6,10 +6,12 @@ import 'providers/course_provider.dart';
 import 'providers/task_provider.dart';
 import 'screens/home_screen.dart';
 import 'services/database_service.dart';
+import 'services/notification_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await initializeDateFormatting('id_ID', null);
+  await NotificationService.instance.initialize();
   runApp(const GasKuliahApp());
 }
 
@@ -17,9 +19,11 @@ class GasKuliahApp extends StatelessWidget {
   const GasKuliahApp({
     super.key,
     this.databaseService,
+    this.notificationService,
   });
 
   final DatabaseService? databaseService;
+  final NotificationService? notificationService;
 
   static ThemeData _buildTheme() {
     const seedColor = Color(0xFF283593); // Deep indigo
@@ -117,7 +121,10 @@ class GasKuliahApp extends StatelessWidget {
           create: (_) => CourseProvider(databaseService: databaseService),
         ),
         ChangeNotifierProvider(
-          create: (_) => TaskProvider(databaseService: databaseService),
+          create: (_) => TaskProvider(
+            databaseService: databaseService,
+            notificationService: notificationService,
+          ),
         ),
       ],
       child: MaterialApp(

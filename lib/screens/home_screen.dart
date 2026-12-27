@@ -6,6 +6,7 @@ import '../providers/task_provider.dart';
 import 'course_form_screen.dart';
 import 'dashboard_tab.dart';
 import 'schedule_tab.dart';
+import 'settings_screen.dart';
 import 'task_form_screen.dart';
 import 'tasks_tab.dart';
 
@@ -105,26 +106,32 @@ class _HomeScreenState extends State<HomeScreen> {
       appBar: AppBar(
         title: const Text('GasKuliah'),
         actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: Chip(
-              visualDensity: VisualDensity.compact,
-              side: BorderSide.none,
-              backgroundColor: Colors.white.withValues(alpha: 0.16),
-              avatar: const Icon(
-                Icons.offline_pin_rounded,
-                size: 16,
+          Chip(
+            visualDensity: VisualDensity.compact,
+            side: BorderSide.none,
+            backgroundColor: Colors.white.withValues(alpha: 0.16),
+            avatar: const Icon(
+              Icons.offline_pin_rounded,
+              size: 16,
+              color: Colors.white,
+            ),
+            label: const Text(
+              'Offline',
+              style: TextStyle(
                 color: Colors.white,
-              ),
-              label: const Text(
-                'Offline',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                ),
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
               ),
             ),
+          ),
+          IconButton(
+            tooltip: 'Pengaturan',
+            icon: const Icon(Icons.settings_outlined),
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const SettingsScreen()),
+              );
+            },
           ),
         ],
       ),
