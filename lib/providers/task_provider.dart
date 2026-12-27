@@ -1,0 +1,146 @@
+import 'package:flutter/foundation.dart';
+
+import '../models/task_item.dart';
+import '../services/database_service.dart';
+
+enum TaskStatusFilter { all, pending, completed }
+
+class TaskProvider extends ChangeNotifier {
+  TaskProvider({DatabaseService? databaseService})
+      : _db = databaseService ?? DatabaseService.instance;
+
+  final DatabaseService _db;
+
+  /// Sentinel value pada filter mata kuliah untuk menampilkan tugas tanpa mata kuliah (`course_id IS NULL`).
+  static const int unassignedCourseFilter = -1;
+
+  List<TaskItem> _tasks = [];
+  TaskStatusFilter _statusFilter = TaskStatusFilter.all;
+  int? _selectedCourseId;
+  bool _isLoading = false;
+  String? _errorMessage;
+
+  List<TaskItem> get tasks => List.unmodifiable(_tasks);
+  TaskStatusFilter get statusFilter => _statusFilter;
+  int? get selectedCourseId => _selectedCourseId;
+  bool get isLoading => _isLoading;
+  String? get errorMessage => _errorMessage;
+
+  List<TaskItem> get filteredTasks {
+    return _tasks.where((task) {
+      final matchesStatus = switch (_statusFilter) {
+        TaskStatusFilter.all => true,
+        TaskStatusFilter.pending => !task.isCompleted,
+        TaskStatusFilter.completed => task.isCompleted,
+      };
+
+      final matchesCourse = switch (_selectedCourseId) {
+        null => true,
+        unassignedCourseFilter => task.courseId == null,
+        _ => task.courseId == _selectedCourseId,
+      };
+
+      return matchesStatus && matchesCourse;
+    }).toList(growable: false);
+  }
+
+  List<TaskItem> get upcomingTasks {
+    final pending = _tasks.where((t) => !t.isCompleted).toList()
+      ..sort(TaskItem.compareByUrgency);
+    return pending.take(5).toList(growable: false);
+  }
+
+  int get pendingCount => _tasks.where((t) => !t.isCompleted).length;
+
+  int get completedCount => _tasks.where((t) => t.isCompleted).length;
+
+  int get overdueCount => _tasks.where((t) => t.isOverdue).length;
+
+  Future<void> loadTasks() async {
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      _tasks = await _db.getTasks();
+    } catch (e) {
+      _errorMessage = 'Gagal memuat daftar tugas: $e';
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  void setStatusFilter(TaskStatusFilter filter) {
+    if (_statusFilter == filter) return;
+    _statusFilter = filter;
+    notifyListeners();
+  }
+
+  void setCourseFilter(int? courseId) {
+    if (_selectedCourseId == courseId) return;
+    _selectedCourseId = courseId;
+    notifyListeners();
+  }
+
+  void resetCourseFilterIfMatches(int deletedCourseId) {
+    if (_selectedCourseId == deletedCourseId) {
+      _selectedCourseId = null;
+      notifyListeners();
+    }
+  }
+
+  Future<void> addTask(TaskItem task) async {
+    _errorMessage = null;
+    try {
+      await _db.insertTask(task);
+      _tasks = await _db.getTasks();
+      notifyListeners();
+    } catch (e) {
+      _errorMessage = 'Gagal menambahkan tugas: $e';
+      notifyListeners();
+      rethrow;
+    }
+  }
+
+  Future<void> updateTask(TaskItem task) async {
+    _errorMessage = null;
+    try {
+      await _db.updateTask(task);
+      _tasks = await _db.getTasks();
+      notifyListeners();
+    } catch (e) {
+      _errorMessage = 'Gagal memperbarui tugas: $e';
+      notifyListeners();
+      rethrow;
+    }
+  }
+
+  Future<void> toggleTaskCompleted(TaskItem task) async {
+    if (task.id == null) return;
+    _errorMessage = null;
+    final nextValue = !task.isCompleted;
+    try {
+      await _db.toggleTaskCompleted(task.id!, nextValue);
+      _tasks = await _db.getTasks();
+      notifyListeners();
+    } catch (e) {
+      _errorMessage = 'Gagal memperbarui status tugas: $e';
+      notifyListeners();
+      rethrow;
+    }
+  }
+
+  Future<void> deleteTask(int id) async {
+    _errorMessage = null;
+    try {
+      await _db.deleteTask(id);
+      _tasks = await _db.getTasks();
+      notifyListeners();
+    } catch (e) {
+      _errorMessage = 'Gagal menghapus tugas: $e';
+      notifyListeners();
+      rethrow;
+    }
+  }
+}

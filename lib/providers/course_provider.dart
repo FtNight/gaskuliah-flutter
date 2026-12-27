@@ -1,0 +1,121 @@
+import 'package:flutter/foundation.dart';
+
+import '../models/course.dart';
+import '../services/database_service.dart';
+
+class CourseProvider extends ChangeNotifier {
+  CourseProvider({DatabaseService? databaseService})
+      : _db = databaseService ?? DatabaseService.instance;
+
+  final DatabaseService _db;
+
+  List<Course> _courses = [];
+  String _selectedDay = 'Semua';
+  bool _isLoading = false;
+  String? _errorMessage;
+
+  List<Course> get courses => List.unmodifiable(_courses);
+  String get selectedDay => _selectedDay;
+  bool get isLoading => _isLoading;
+  String? get errorMessage => _errorMessage;
+
+  List<Course> get filteredCourses {
+    if (_selectedDay == 'Semua') {
+      return courses;
+    }
+    return _courses
+        .where((course) => course.day == _selectedDay)
+        .toList(growable: false);
+  }
+
+  List<Course> get todayCourses {
+    final todayName = Course.dayFromDateTime(DateTime.now());
+    return _courses
+        .where((course) => course.day == todayName)
+        .toList(growable: false);
+  }
+
+  String get todayName => Course.dayFromDateTime(DateTime.now());
+
+  Map<String, List<Course>> get groupedFilteredCourses {
+    final map = <String, List<Course>>{};
+    for (final course in filteredCourses) {
+      map.putIfAbsent(course.day, () => []).add(course);
+    }
+    final sortedKeys = map.keys.toList()
+      ..sort(
+        (a, b) => Course.dayOrder
+            .indexOf(a)
+            .compareTo(Course.dayOrder.indexOf(b)),
+      );
+    return {for (final key in sortedKeys) key: map[key]!};
+  }
+
+  Future<void> loadCourses() async {
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      _courses = await _db.getCourses();
+    } catch (e) {
+      _errorMessage = 'Gagal memuat jadwal mata kuliah: $e';
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  void setSelectedDay(String day) {
+    if (_selectedDay == day) return;
+    _selectedDay = day;
+    notifyListeners();
+  }
+
+  Future<void> addCourse(Course course) async {
+    _errorMessage = null;
+    try {
+      await _db.insertCourse(course);
+      _courses = await _db.getCourses();
+      notifyListeners();
+    } catch (e) {
+      _errorMessage = 'Gagal menambahkan mata kuliah: $e';
+      notifyListeners();
+      rethrow;
+    }
+  }
+
+  Future<void> updateCourse(Course course) async {
+    _errorMessage = null;
+    try {
+      await _db.updateCourse(course);
+      _courses = await _db.getCourses();
+      notifyListeners();
+    } catch (e) {
+      _errorMessage = 'Gagal memperbarui mata kuliah: $e';
+      notifyListeners();
+      rethrow;
+    }
+  }
+
+  Future<void> deleteCourse(int id) async {
+    _errorMessage = null;
+    try {
+      await _db.deleteCourse(id);
+      _courses = await _db.getCourses();
+      notifyListeners();
+    } catch (e) {
+      _errorMessage = 'Gagal menghapus mata kuliah: $e';
+      notifyListeners();
+      rethrow;
+    }
+  }
+
+  Course? findById(int? id) {
+    if (id == null) return null;
+    for (final course in _courses) {
+      if (course.id == id) return course;
+    }
+    return null;
+  }
+}
