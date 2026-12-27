@@ -137,6 +137,36 @@ class CourseProvider extends ChangeNotifier {
     }
   }
 
+  Future<({int added, int skipped})> appendCourses(
+    List<Course> incoming,
+  ) async {
+    _errorMessage = null;
+    try {
+      final result = await _db.appendCourses(incoming);
+      _courses = await _db.getCourses();
+      notifyListeners();
+      return result;
+    } catch (e) {
+      _errorMessage = 'Gagal menggabungkan jadwal: $e';
+      notifyListeners();
+      rethrow;
+    }
+  }
+
+  Future<int> replaceCourses(List<Course> incoming) async {
+    _errorMessage = null;
+    try {
+      final count = await _db.replaceAllCourses(incoming);
+      _courses = await _db.getCourses();
+      notifyListeners();
+      return count;
+    } catch (e) {
+      _errorMessage = 'Gagal menimpa jadwal: $e';
+      notifyListeners();
+      rethrow;
+    }
+  }
+
   Course? findById(int? id) {
     if (id == null) return null;
     for (final course in _courses) {

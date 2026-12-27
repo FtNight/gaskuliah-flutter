@@ -3,6 +3,7 @@ import 'package:sqflite/sqflite.dart';
 
 import '../models/course.dart';
 import '../models/task_item.dart';
+import 'schedule_json_service.dart';
 
 class DatabaseService {
   DatabaseService._();
@@ -198,6 +199,49 @@ class DatabaseService {
       where: 'id = ?',
       whereArgs: [id],
     );
+  }
+
+  Future<({int added, int skipped})> appendCourses(
+    List<Course> incoming,
+  ) async {
+    final db = await database;
+    return db.transaction((txn) async {
+      final existingRows = await txn.query(coursesTable);
+      final existingKeys = existingRows
+          .map(Course.fromMap)
+          .map(ScheduleJsonService.duplicateKey)
+          .toSet();
+
+      var added = 0;
+      var skipped = 0;
+
+      for (final course in incoming) {
+        final key = ScheduleJsonService.duplicateKey(course);
+        if (existingKeys.add(key)) {
+          final map = course.toMap()..remove('id');
+          await txn.insert(coursesTable, map);
+          added++;
+        } else {
+          skipped++;
+        }
+      }
+      return (added: added, skipped: skipped);
+    });
+  }
+
+  Future<int> replaceAllCourses(List<Course> incoming) async {
+    final db = await database;
+    return db.transaction((txn) async {
+      // Karena PRAGMA foreign_keys = ON, tugas terkait otomatis memiliki course_id = NULL.
+      await txn.delete(coursesTable);
+      final batch = txn.batch();
+      for (final course in incoming) {
+        final map = course.toMap()..remove('id');
+        batch.insert(coursesTable, map);
+      }
+      await batch.commit(noResult: true);
+      return incoming.length;
+    });
   }
 
   // ---- Tasks CRUD ----

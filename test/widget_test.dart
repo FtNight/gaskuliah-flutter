@@ -1,9 +1,12 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gaskuliah/main.dart';
 import 'package:gaskuliah/models/course.dart';
 import 'package:gaskuliah/models/task_item.dart';
 import 'package:gaskuliah/services/database_service.dart';
+import 'package:gaskuliah/services/schedule_json_service.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:sqflite/sqflite.dart';
 
@@ -56,6 +59,38 @@ class _FakeDatabaseService implements DatabaseService {
       }
     }
     return 1;
+  }
+
+  @override
+  Future<({int added, int skipped})> appendCourses(
+    List<Course> incoming,
+  ) async {
+    final existingKeys =
+        _courses.map(ScheduleJsonService.duplicateKey).toSet();
+    var added = 0;
+    var skipped = 0;
+    for (final course in incoming) {
+      final key = ScheduleJsonService.duplicateKey(course);
+      if (existingKeys.add(key)) {
+        _courses.add(course.copyWith(id: _nextCourseId++));
+        added++;
+      } else {
+        skipped++;
+      }
+    }
+    return (added: added, skipped: skipped);
+  }
+
+  @override
+  Future<int> replaceAllCourses(List<Course> incoming) async {
+    _courses.clear();
+    for (var i = 0; i < _tasks.length; i++) {
+      _tasks[i] = _tasks[i].copyWith(clearCourse: true);
+    }
+    for (final course in incoming) {
+      _courses.add(course.copyWith(id: _nextCourseId++));
+    }
+    return incoming.length;
   }
 
   @override
@@ -216,6 +251,8 @@ void main() {
     expect(find.text('Kamis'), findsWidgets);
     expect(find.text('Jumat'), findsWidgets);
     expect(find.text('Sabtu'), findsWidgets);
+    expect(find.text('Export JSON'), findsOneWidget);
+    expect(find.text('Import JSON'), findsOneWidget);
     expect(find.text('Pemrograman Berbasis Mobile'), findsOneWidget);
 
     await tester.tap(find.text('Tugas'));
@@ -229,5 +266,124 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Resume Etika Profesi'), findsOneWidget);
     expect(find.text('Kuis Data Mining'), findsNothing);
+  });
+
+  test('ScheduleJsonService encodes required metadata and courses array', () {
+    final timestamp = DateTime(2026, 12, 27, 15, 45);
+    final raw = ScheduleJsonService.encodeScheduleJson(
+      DatabaseService.initialCourses,
+      exportedAt: timestamp,
+    );
+    final decoded = jsonDecode(raw) as Map<String, dynamic>;
+
+    expect(decoded['app'], 'GasKuliah');
+    expect(decoded['semester'], 'Ganjil');
+    expect(decoded['class'], 'A');
+    expect(decoded['exported_at'], timestamp.toIso8601String());
+
+    final courses = decoded['courses'] as List<dynamic>;
+    expect(courses.length, 10);
+    final first = courses.first as Map<String, dynamic>;
+    expect(first.keys, containsAll(['day', 'start_time', 'end_time', 'name', 'room', 'lecturer']));
+  });
+
+  test('ScheduleJsonService validates required fields and deduplicates entries', () {
+    final validRaw = jsonEncode({
+      'app': 'GasKuliah',
+      'semester': 'Ganjil',
+      'class': 'A',
+      'courses': [
+        {
+          'day': 'senin',
+          'start_time': '09:30',
+          'end_time': '11:10',
+          'name': 'Pemrograman Berbasis Mobile',
+          'room': 'L.02.01',
+          'lecturer': 'Dosen A',
+        },
+        {
+          'day': 'Senin',
+          'start_time': '09:30',
+          'end_time': '11:10',
+          'name': 'pemrograman berbasis mobile',
+        },
+      ],
+    });
+
+    final payload = ScheduleJsonService.parseAndValidateScheduleJson(validRaw);
+    expect(payload.courses.length, 1);
+    expect(payload.skippedInternalDuplicates, 1);
+    expect(payload.courses.single.day, 'Senin');
+    expect(payload.courses.single.room, 'L.02.01');
+
+    final missingNameRaw = jsonEncode({
+      'courses': [
+        {
+          'day': 'Senin',
+          'start_time': '09:30',
+          'end_time': '11:10',
+        },
+      ],
+    });
+    expect(
+      () => ScheduleJsonService.parseAndValidateScheduleJson(missingNameRaw),
+      throwsA(isA<FormatException>()),
+    );
+
+    final invalidTimeRaw = jsonEncode({
+      'courses': [
+        {
+          'day': 'Senin',
+          'start_time': '11:10',
+          'end_time': '09:30',
+          'name': 'Matkul Salah Jam',
+        },
+      ],
+    });
+    expect(
+      () => ScheduleJsonService.parseAndValidateScheduleJson(invalidTimeRaw),
+      throwsA(isA<FormatException>()),
+    );
+  });
+
+  test('appendCourses skips duplicates and replaceAllCourses clears course_id on tasks', () async {
+    final fakeDb = _FakeDatabaseService(
+      seedTasks: [
+        TaskItem(
+          title: 'Tugas Mobile',
+          dueDate: DateTime.now().add(const Duration(days: 2)),
+          courseId: 1,
+        ),
+      ],
+    );
+
+    final appendResult = await fakeDb.appendCourses([
+      DatabaseService.initialCourses.first, // duplikat
+      const Course(
+        day: 'Kamis',
+        startTime: '08:00',
+        endTime: '09:40',
+        name: 'Basis Data Lanjut',
+        room: 'L.02.03',
+        lecturer: 'Dosen Baru',
+      ),
+    ]);
+    expect(appendResult.added, 1);
+    expect(appendResult.skipped, 1);
+    expect((await fakeDb.getCourses()).length, 11);
+
+    final replacedCount = await fakeDb.replaceAllCourses([
+      const Course(
+        day: 'Kamis',
+        startTime: '10:00',
+        endTime: '11:40',
+        name: 'Grafika Komputer',
+        room: 'LAB 2',
+        lecturer: 'Dosen C',
+      ),
+    ]);
+    expect(replacedCount, 1);
+    expect((await fakeDb.getCourses()).length, 1);
+    expect((await fakeDb.getTasks()).single.courseId, isNull);
   });
 }
