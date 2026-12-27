@@ -220,6 +220,8 @@ class TaskCard extends StatelessWidget {
                               ),
                             ),
                           ),
+                          const SizedBox(width: 6),
+                          _CountdownBadge(task: task),
                         ],
                       ),
                     ],
@@ -273,6 +275,48 @@ class TaskCard extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _CountdownBadge extends StatelessWidget {
+  const _CountdownBadge({required this.task});
+
+  final TaskItem task;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final Color bg;
+    final Color fg;
+
+    if (task.isCompleted) {
+      bg = const Color(0xFFE0F2F1);
+      fg = const Color(0xFF00695C);
+    } else if (task.isOverdue) {
+      bg = const Color(0xFFFFEBEE);
+      fg = const Color(0xFFB71C1C);
+    } else if (task.isDueToday) {
+      bg = const Color(0xFFFFF3E0);
+      fg = const Color(0xFFE65100);
+    } else {
+      bg = colorScheme.primaryContainer.withValues(alpha: 0.75);
+      fg = colorScheme.primary;
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Text(
+        task.countdownLabel,
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              color: fg,
+              fontWeight: FontWeight.w700,
+            ),
       ),
     );
   }

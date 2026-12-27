@@ -37,6 +37,32 @@ class CourseProvider extends ChangeNotifier {
 
   String get todayName => Course.dayFromDateTime(DateTime.now());
 
+  /// Mengembalikan `(dayName, courses)` untuk hari terdekat setelah hari ini
+  /// yang memiliki jadwal kuliah (berguna saat hari ini libur/kosong).
+  ({String day, List<Course> courses})? get nextScheduledDay {
+    if (_courses.isEmpty) return null;
+    final todayIndex = Course.dayOrder.indexOf(todayName);
+    if (todayIndex == -1) return null;
+
+    for (var offset = 1; offset <= Course.dayOrder.length; offset++) {
+      final candidateDay =
+          Course.dayOrder[(todayIndex + offset) % Course.dayOrder.length];
+      final dayCourses = _courses
+          .where((course) => course.day == candidateDay)
+          .toList(growable: false);
+      if (dayCourses.isNotEmpty) {
+        return (day: candidateDay, courses: dayCourses);
+      }
+    }
+    return null;
+  }
+
+  List<Course> coursesForDay(String day) {
+    return _courses
+        .where((course) => course.day == day)
+        .toList(growable: false);
+  }
+
   Map<String, List<Course>> get groupedFilteredCourses {
     final map = <String, List<Course>>{};
     for (final course in filteredCourses) {

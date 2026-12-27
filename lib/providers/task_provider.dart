@@ -16,12 +16,14 @@ class TaskProvider extends ChangeNotifier {
 
   List<TaskItem> _tasks = [];
   TaskStatusFilter _statusFilter = TaskStatusFilter.all;
+  String? _selectedPriority;
   int? _selectedCourseId;
   bool _isLoading = false;
   String? _errorMessage;
 
   List<TaskItem> get tasks => List.unmodifiable(_tasks);
   TaskStatusFilter get statusFilter => _statusFilter;
+  String? get selectedPriority => _selectedPriority;
   int? get selectedCourseId => _selectedCourseId;
   bool get isLoading => _isLoading;
   String? get errorMessage => _errorMessage;
@@ -34,20 +36,23 @@ class TaskProvider extends ChangeNotifier {
         TaskStatusFilter.completed => task.isCompleted,
       };
 
+      final matchesPriority =
+          _selectedPriority == null || task.priority == _selectedPriority;
+
       final matchesCourse = switch (_selectedCourseId) {
         null => true,
         unassignedCourseFilter => task.courseId == null,
         _ => task.courseId == _selectedCourseId,
       };
 
-      return matchesStatus && matchesCourse;
+      return matchesStatus && matchesPriority && matchesCourse;
     }).toList(growable: false);
   }
 
   List<TaskItem> get upcomingTasks {
     final pending = _tasks.where((t) => !t.isCompleted).toList()
       ..sort(TaskItem.compareByUrgency);
-    return pending.take(5).toList(growable: false);
+    return pending.take(3).toList(growable: false);
   }
 
   int get pendingCount => _tasks.where((t) => !t.isCompleted).length;
@@ -74,6 +79,12 @@ class TaskProvider extends ChangeNotifier {
   void setStatusFilter(TaskStatusFilter filter) {
     if (_statusFilter == filter) return;
     _statusFilter = filter;
+    notifyListeners();
+  }
+
+  void setPriorityFilter(String? priority) {
+    if (_selectedPriority == priority) return;
+    _selectedPriority = priority;
     notifyListeners();
   }
 

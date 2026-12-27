@@ -23,6 +23,14 @@ class DashboardTab extends StatelessWidget {
   final VoidCallback onGoToSchedule;
   final VoidCallback onGoToTasks;
 
+  String _greetingText() {
+    final hour = DateTime.now().hour;
+    if (hour < 11) return 'Selamat pagi!';
+    if (hour < 15) return 'Selamat siang!';
+    if (hour < 18) return 'Selamat sore!';
+    return 'Selamat malam!';
+  }
+
   String _formatTodayHeader() {
     final now = DateTime.now();
     try {
@@ -105,6 +113,7 @@ class DashboardTab extends StatelessWidget {
     }
 
     final todayCourses = courseProvider.todayCourses;
+    final nextSchedule = courseProvider.nextScheduledDay;
     final upcomingTasks = taskProvider.upcomingTasks;
 
     return RefreshIndicator(
@@ -137,27 +146,29 @@ class DashboardTab extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Semester Ganjil • Kelas A',
-                        style: textTheme.labelMedium?.copyWith(
-                          color: colorScheme.onPrimary.withValues(alpha: 0.88),
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        _formatTodayHeader(),
+                        '${_greetingText()} • GasKuliah',
                         style: textTheme.titleMedium?.copyWith(
                           color: colorScheme.onPrimary,
                           fontWeight: FontWeight.w800,
                         ),
                       ),
-                      const SizedBox(height: 6),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Semester Ganjil • Kelas A • ${_formatTodayHeader()}',
+                        style: textTheme.labelMedium?.copyWith(
+                          color: colorScheme.onPrimary.withValues(alpha: 0.9),
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
                       Text(
                         todayCourses.isEmpty
-                            ? 'Tidak ada jadwal kuliah hari ini. Waktu yang pas untuk cicil tugas!'
+                            ? nextSchedule != null
+                                ? 'Hari ini libur kuliah. Jadwal terdekat: ${nextSchedule.day} (${nextSchedule.courses.length} matkul).'
+                                : 'Belum ada jadwal kuliah. Tambahkan mata kuliah pertamamu!'
                             : 'Ada ${todayCourses.length} mata kuliah terjadwal hari ini.',
                         style: textTheme.bodySmall?.copyWith(
-                          color: colorScheme.onPrimary.withValues(alpha: 0.92),
+                          color: colorScheme.onPrimary.withValues(alpha: 0.94),
                           height: 1.35,
                         ),
                       ),
@@ -221,25 +232,88 @@ class DashboardTab extends StatelessWidget {
             onAction: onGoToSchedule,
           ),
           const SizedBox(height: 10),
-          if (todayCourses.isEmpty)
-            Card(
-              margin: EdgeInsets.zero,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                child: EmptyState(
-                  icon: Icons.weekend_outlined,
-                  title: 'Hari ini bebas kelas',
-                  subtitle:
-                      'Cek tab Jadwal untuk melihat mata kuliah di hari lainnya.',
+          if (todayCourses.isEmpty) ...[
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: colorScheme.secondaryContainer.withValues(alpha: 0.65),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: colorScheme.secondary.withValues(alpha: 0.25),
                 ),
               ),
-            )
-          else
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.event_available_rounded,
+                    color: colorScheme.secondary,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          nextSchedule != null
+                              ? 'Hari ini bebas kelas • Jadwal terdekat: ${nextSchedule.day}'
+                              : 'Hari ini bebas kelas',
+                          style: textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: colorScheme.onSecondaryContainer,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          nextSchedule != null
+                              ? 'Berikut mata kuliah berikutnya yang perlu dipersiapkan.'
+                              : 'Belum ada jadwal kuliah tersimpan.',
+                          style: textTheme.bodySmall?.copyWith(
+                            color: colorScheme.onSecondaryContainer
+                                .withValues(alpha: 0.9),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
+            if (nextSchedule != null)
+              ...nextSchedule.courses.map(
+                (course) => Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: CourseCard(
+                    course: course,
+                    showDayBadge: true,
+                    onEdit: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => CourseFormScreen(course: course),
+                        ),
+                      );
+                    },
+                    onDelete: () => _confirmDeleteCourse(context, course),
+                  ),
+                ),
+              )
+            else
+              Card(
+                margin: EdgeInsets.zero,
+                child: EmptyState(
+                  icon: Icons.calendar_month_outlined,
+                  title: 'Belum ada jadwal kuliah',
+                  subtitle:
+                      'Tambahkan jadwal mata kuliah dari tab Jadwal atau tombol +.',
+                ),
+              ),
+          ] else
             ...todayCourses.map(
               (course) => Padding(
                 padding: const EdgeInsets.only(bottom: 10),
                 child: CourseCard(
                   course: course,
+                  showDayBadge: true,
                   onEdit: () {
                     Navigator.of(context).push(
                       MaterialPageRoute(
@@ -253,7 +327,7 @@ class DashboardTab extends StatelessWidget {
             ),
           const SizedBox(height: 16),
           _SectionHeader(
-            title: 'Tugas Terdekat',
+            title: '3 Deadline Terdekat',
             actionLabel: 'Kelola Tugas',
             onAction: onGoToTasks,
           ),

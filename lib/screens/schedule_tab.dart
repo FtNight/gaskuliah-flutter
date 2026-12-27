@@ -11,8 +11,7 @@ import 'course_form_screen.dart';
 class ScheduleTab extends StatelessWidget {
   const ScheduleTab({super.key});
 
-  static const List<String> _dayFilters = [
-    'Semua',
+  static const List<String> _days = [
     'Senin',
     'Selasa',
     'Rabu',
@@ -20,6 +19,12 @@ class ScheduleTab extends StatelessWidget {
     'Jumat',
     'Sabtu',
   ];
+
+  int _initialTabIndex() {
+    final todayName = Course.dayFromDateTime(DateTime.now());
+    final index = _days.indexOf(todayName);
+    return index == -1 ? 0 : index;
+  }
 
   Future<void> _confirmDelete(BuildContext context, Course course) async {
     if (course.id == null) return;
@@ -79,125 +84,155 @@ class ScheduleTab extends StatelessWidget {
       );
     }
 
-    final grouped = courseProvider.groupedFilteredCourses;
-
-    return Column(
-      children: [
-        SizedBox(
-          height: 58,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            itemCount: _dayFilters.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 8),
-            itemBuilder: (context, index) {
-              final day = _dayFilters[index];
-              final isSelected = courseProvider.selectedDay == day;
-              return ChoiceChip(
-                label: Text(day),
-                selected: isSelected,
-                onSelected: (_) => courseProvider.setSelectedDay(day),
-              );
-            },
-          ),
-        ),
-        Expanded(
-          child: grouped.isEmpty
-              ? EmptyState(
-                  icon: Icons.event_busy_outlined,
-                  title: courseProvider.selectedDay == 'Semua'
-                      ? 'Belum ada jadwal kuliah'
-                      : 'Tidak ada kuliah di hari ${courseProvider.selectedDay}',
-                  subtitle:
-                      'Tambahkan mata kuliah baru melalui tombol + di bawah.',
-                  actionLabel: 'Tambah Matkul',
-                  onAction: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => const CourseFormScreen(),
-                      ),
-                    );
-                  },
-                )
-              : RefreshIndicator(
-                  onRefresh: () => courseProvider.loadCourses(),
-                  child: ListView.builder(
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
-                    itemCount: grouped.length,
-                    itemBuilder: (context, index) {
-                      final entry = grouped.entries.elementAt(index);
-                      final isToday = entry.key == courseProvider.todayName;
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 18),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Text(
-                                  entry.key,
-                                  style: textTheme.titleMedium?.copyWith(
-                                    fontWeight: FontWeight.w800,
-                                    color: colorScheme.onSurface,
-                                  ),
-                                ),
-                                if (isToday) ...[
-                                  const SizedBox(width: 8),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 2,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: colorScheme.primary,
-                                      borderRadius: BorderRadius.circular(12),
-                                    ),
-                                    child: Text(
-                                      'Hari Ini',
-                                      style: textTheme.labelSmall?.copyWith(
-                                        color: colorScheme.onPrimary,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                                const Spacer(),
-                                Text(
-                                  '${entry.value.length} matkul',
-                                  style: textTheme.labelMedium?.copyWith(
-                                    color: colorScheme.onSurfaceVariant,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ],
+    return DefaultTabController(
+      length: _days.length,
+      initialIndex: _initialTabIndex(),
+      child: Column(
+        children: [
+          Material(
+            color: Colors.white,
+            child: TabBar(
+              isScrollable: true,
+              tabAlignment: TabAlignment.start,
+              labelColor: colorScheme.primary,
+              unselectedLabelColor: colorScheme.onSurfaceVariant,
+              indicatorColor: colorScheme.primary,
+              indicatorWeight: 3,
+              labelStyle: textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+              tabs: _days.map((day) {
+                final count = courseProvider.coursesForDay(day).length;
+                final isToday = day == courseProvider.todayName;
+                return Tab(
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(day),
+                      if (count > 0) ...[
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 1,
+                          ),
+                          decoration: BoxDecoration(
+                            color: isToday
+                                ? colorScheme.primary
+                                : colorScheme.primaryContainer,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Text(
+                            '$count',
+                            style: textTheme.labelSmall?.copyWith(
+                              color: isToday
+                                  ? colorScheme.onPrimary
+                                  : colorScheme.onPrimaryContainer,
+                              fontWeight: FontWeight.w700,
                             ),
-                            const SizedBox(height: 10),
-                            ...entry.value.map(
-                              (course) => Padding(
-                                padding: const EdgeInsets.only(bottom: 10),
-                                child: CourseCard(
-                                  course: course,
-                                  onEdit: () {
-                                    Navigator.of(context).push(
-                                      MaterialPageRoute(
-                                        builder: (_) =>
-                                            CourseFormScreen(course: course),
-                                      ),
-                                    );
-                                  },
-                                  onDelete: () =>
-                                      _confirmDelete(context, course),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+          Expanded(
+            child: TabBarView(
+              children: _days.map((day) {
+                final dayCourses = courseProvider.coursesForDay(day);
+                final isToday = day == courseProvider.todayName;
+
+                if (dayCourses.isEmpty) {
+                  return EmptyState(
+                    icon: Icons.event_busy_outlined,
+                    title: 'Tidak ada kuliah di hari $day',
+                    subtitle:
+                        'Tambahkan jadwal baru jika ada kelas atau kelas pengganti di hari $day.',
+                    actionLabel: 'Tambah Matkul',
+                    onAction: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => const CourseFormScreen(),
+                        ),
+                      );
+                    },
+                  );
+                }
+
+                return RefreshIndicator(
+                  onRefresh: () => courseProvider.loadCourses(),
+                  child: ListView(
+                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 96),
+                    children: [
+                      Row(
+                        children: [
+                          Text(
+                            'Jadwal $day',
+                            style: textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              color: colorScheme.onSurface,
+                            ),
+                          ),
+                          if (isToday) ...[
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: colorScheme.primary,
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Text(
+                                'Hari Ini',
+                                style: textTheme.labelSmall?.copyWith(
+                                  color: colorScheme.onPrimary,
+                                  fontWeight: FontWeight.w700,
                                 ),
                               ),
                             ),
                           ],
+                          const Spacer(),
+                          Text(
+                            '${dayCourses.length} matkul',
+                            style: textTheme.labelMedium?.copyWith(
+                              color: colorScheme.onSurfaceVariant,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      ...dayCourses.map(
+                        (course) => Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: CourseCard(
+                            course: course,
+                            showDayBadge: true,
+                            onEdit: () {
+                              Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) =>
+                                      CourseFormScreen(course: course),
+                                ),
+                              );
+                            },
+                            onDelete: () => _confirmDelete(context, course),
+                          ),
                         ),
-                      );
-                    },
+                      ),
+                    ],
                   ),
-                ),
-        ),
-      ],
+                );
+              }).toList(),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

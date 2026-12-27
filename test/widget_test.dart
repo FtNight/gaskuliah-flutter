@@ -149,16 +149,47 @@ void main() {
     expect(tasks.single.courseName, isNull);
   });
 
+  test('TaskItem countdownLabel formats upcoming, overdue, and completed states', () {
+    final now = DateTime.now();
+    final tomorrow = DateTime(now.year, now.month, now.day + 1, 12, 0);
+    final inThreeDays = DateTime(now.year, now.month, now.day + 3, 12, 0);
+    final yesterday = DateTime(now.year, now.month, now.day - 1, 12, 0);
+
+    expect(
+      TaskItem(title: 'A', dueDate: tomorrow).countdownLabel,
+      'Besok',
+    );
+    expect(
+      TaskItem(title: 'B', dueDate: inThreeDays).countdownLabel,
+      '3 hari lagi',
+    );
+    expect(
+      TaskItem(title: 'C', dueDate: yesterday).countdownLabel,
+      'Terlambat 1 hari',
+    );
+    expect(
+      TaskItem(title: 'D', dueDate: yesterday, isCompleted: true).countdownLabel,
+      'Selesai',
+    );
+  });
+
   testWidgets('GasKuliah renders branding, 10 seeded courses, and tabs', (
     WidgetTester tester,
   ) async {
+    final now = DateTime.now();
     final fakeDb = _FakeDatabaseService(
       seedTasks: [
         TaskItem(
           title: 'Resume Etika Profesi',
-          dueDate: DateTime.now().add(const Duration(days: 1)),
-          priority: 'Sedang',
+          dueDate: DateTime(now.year, now.month, now.day + 1, 12, 0),
+          priority: 'Tinggi',
           courseId: 6,
+        ),
+        TaskItem(
+          title: 'Kuis Data Mining',
+          dueDate: DateTime(now.year, now.month, now.day + 4, 12, 0),
+          priority: 'Rendah',
+          courseId: 9,
         ),
       ],
     );
@@ -170,15 +201,33 @@ void main() {
     expect(materialApp.title, 'GasKuliah');
     expect(find.text('GasKuliah'), findsOneWidget);
     expect(find.text('10'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('3 Deadline Terdekat'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('3 Deadline Terdekat'), findsOneWidget);
 
     await tester.tap(find.text('Jadwal'));
     await tester.pumpAndSettle();
+    expect(find.text('Senin'), findsWidgets);
+    expect(find.text('Selasa'), findsWidgets);
+    expect(find.text('Rabu'), findsWidgets);
+    expect(find.text('Kamis'), findsWidgets);
+    expect(find.text('Jumat'), findsWidgets);
+    expect(find.text('Sabtu'), findsWidgets);
     expect(find.text('Pemrograman Berbasis Mobile'), findsOneWidget);
-    expect(find.text('Keamanan Komputer'), findsOneWidget);
 
     await tester.tap(find.text('Tugas'));
     await tester.pumpAndSettle();
     expect(find.text('Resume Etika Profesi'), findsOneWidget);
-    expect(find.text('Etika Profesi'), findsWidgets);
+    expect(find.text('Kuis Data Mining'), findsOneWidget);
+    expect(find.text('Besok'), findsOneWidget);
+    expect(find.text('4 hari lagi'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Tinggi'));
+    await tester.pumpAndSettle();
+    expect(find.text('Resume Etika Profesi'), findsOneWidget);
+    expect(find.text('Kuis Data Mining'), findsNothing);
   });
 }

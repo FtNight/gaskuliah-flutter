@@ -102,6 +102,34 @@ class TasksTab extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 10),
+              SizedBox(
+                height: 36,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: ChoiceChip(
+                        label: const Text('Semua Prioritas'),
+                        selected: taskProvider.selectedPriority == null,
+                        onSelected: (_) => taskProvider.setPriorityFilter(null),
+                      ),
+                    ),
+                    ...TaskItem.priorities.map(
+                      (priority) => Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: ChoiceChip(
+                          label: Text(priority),
+                          selected: taskProvider.selectedPriority == priority,
+                          onSelected: (_) =>
+                              taskProvider.setPriorityFilter(priority),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
               DropdownButtonFormField<int?>(
                 key: ValueKey(effectiveCourseFilter),
                 initialValue: effectiveCourseFilter,

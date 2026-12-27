@@ -43,6 +43,22 @@ class TaskItem {
         dueDate.day == now.day;
   }
 
+  String get countdownLabel {
+    if (isCompleted) return 'Selesai';
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final dueDay = DateTime(dueDate.year, dueDate.month, dueDate.day);
+    final diffDays = dueDay.difference(today).inDays;
+
+    if (diffDays > 1) return '$diffDays hari lagi';
+    if (diffDays == 1) return 'Besok';
+    if (diffDays == 0) {
+      return isOverdue ? 'Lewat jam hari ini' : 'Hari ini';
+    }
+    if (diffDays == -1) return 'Terlambat 1 hari';
+    return 'Terlambat ${diffDays.abs()} hari';
+  }
+
   static int compareByUrgency(TaskItem a, TaskItem b) {
     if (a.isCompleted != b.isCompleted) {
       return a.isCompleted ? 1 : -1;
